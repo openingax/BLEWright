@@ -11,15 +11,19 @@ import time
 from rpc_relay import RpcRelay, PROTOCOL
 
 ROOT = Path(__file__).resolve().parents[2]
+LAUNCHER_DIR = str(Path(__file__).resolve().parent)
+if LAUNCHER_DIR not in sys.path:
+    sys.path.insert(0, LAUNCHER_DIR)
+from platform_support import adb_executable
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial', required=True, help='adb/frida emulator ID, e.g. emulator-5554')
-    parser.add_argument('--package', default='com.uwant.home')
+    parser.add_argument('--package', default='space.nomoloop.blewright.explorer')
     parser.add_argument('--require-backend', choices=['esp32', 'esp32-controlled'], help='Require the actual injection session to use the selected hardware backend')
     parser.add_argument('--probe', action='store_true', help='Load public-API DEX probe and exit with PASS/FAIL')
-    parser.add_argument('--rpc-port', type=int, default=PROTOCOL['defaultPort'], help='Mac loopback BLEWright RPC port')
+    parser.add_argument('--rpc-port', type=int, default=PROTOCOL['defaultPort'], help='Loopback BLEWright RPC port')
     parser.add_argument('--fault-probe', action='store_true', help='Wait for service shutdown and verify native disconnect/scan failure')
     parser.add_argument('--hardware-probe', action='store_true', help='Verify the exact allowlisted C6 through an existing BLEWright service')
     parser.add_argument('--scan-probe', action='store_true', help='Verify read-only hardware scanning without GATT operations')
@@ -32,12 +36,14 @@ def main():
     if args.target_identity:
         if not args.hardware_probe:
             parser.error('--target-identity is only for --hardware-probe')
-        target = json.loads(args.target_identity.read_text())
+        target = json.loads(args.target_identity.read_text(encoding='utf-8'))
         if not re.fullmatch(r'(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}', str(target.get('address', ''))) or not re.fullmatch(r'[0-9A-Fa-f]{8}', str(target.get('nonce', ''))):
             parser.error('Hardware test requires the C6 USB address and nonce')
 
+    adb_exe = adb_executable(ROOT)
+
     def adb(*items):
-        return subprocess.check_output(['adb', '-s', args.serial, *items], text=True).strip()
+        return subprocess.check_output([adb_exe, '-s', args.serial, *items], text=True).strip()
 
     if adb('shell', 'getprop', 'ro.kernel.qemu') != '1':
         parser.error('Only emulators are allowed; refusing a physical device')
@@ -95,7 +101,13 @@ def main():
     try:
         pid = device.spawn([args.package])
         session = device.attach(pid)
-        script = session.create_script("globalThis.BLEWRIGHT_SESSION = " + json.dumps(relay.hello["sessionId"]) + ";\n" + agent.read_text())
+        def detached(reason, crash=None):
+            print(json.dumps({'event': 'sessionDetached', 'reason': reason}), flush=True)
+            failed.set()
+            ready.set()
+        session.on('detached', detached)
+        print(json.dumps({'event': 'appLaunched', 'pid': pid}), flush=True)
+        script = session.create_script("globalThis.BLEWRIGHT_SESSION = " + json.dumps(relay.hello["sessionId"]) + ";\n" + agent.read_text(encoding='utf-8'))
         script.on('message', message)
         script.load()
         relay.start(script)
@@ -124,7 +136,9 @@ def main():
             raise RuntimeError('Native probe timed out or callback failed')
         print('RPC active in this process only. Ctrl-C stops this launched process.', flush=True)
         while not failed.wait(1):
-            pass
+            if relay.closed.is_set():
+                print(json.dumps({'event': 'rpcDisconnected'}), flush=True)
+                break
         return 1
     except KeyboardInterrupt:
         return 0
@@ -132,7 +146,7 @@ def main():
         relay.close()
         # Stop the process launched by this tool; do not leave cached mock objects alive
         # after removing the hooks. No persistent system Bluetooth settings are changed.
-        if pid is not None:
+        if pid is not None and getattr(session, 'is_detached', False) is not True:
             try:
                 device.kill(pid)
             except Exception as cleanup_error:
@@ -149,6 +163,10 @@ def main():
 
 
 if __name__ == '__main__':
+    import signal
+    sigterm = getattr(signal, 'SIGTERM', None)
+    if sigterm is not None:
+        signal.signal(sigterm, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
         sys.exit(main())
     except Exception as error:

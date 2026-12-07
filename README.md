@@ -130,6 +130,8 @@ BLEWright 0.4 提供原生桌面界面、状态栏、系统后台服务及全用
 
 ## 通用硬件服务
 
+工作站显示就绪，但安卓 App 搜不到设备或启动器返回 `BUSY` 时，参见[工作站就绪但安卓 App 搜不到设备](android/README.md#工作站就绪但安卓-app-搜不到设备)。
+
 桌面端选择「通用 BLE」，客户端连接 `127.0.0.1:8876`。服务不限制设备名称、厂商、服务 UUID 或 C6 nonce；客户端决定目标和业务协议。只读扫描和受控 C6 是可选模式。实际能力与限制由 `server.info` 返回；完整用法见 [Mac 服务](mac/README.md)。
 
 
@@ -137,4 +139,4 @@ BLEWright 0.4 提供原生桌面界面、状态栏、系统后台服务及全用
 
 `android/explorer/` 提供独立的原生 BLE 工具：扫描、名称/RSSI 筛选、服务浏览、读写、通知和日志，不包含 RPC 或模拟设备数据。最低 API 35；已完成 Xiaomi 15 / API 36 原生 BLE 与 API 35 模拟器经 S3 的同包对比。
 
-真机可以直接打开 App；模拟器需通过 `explorer:mock` 或 `explorer:workstation` 启动并保持接管会话。单独点击模拟器里的 App 图标不会自动接入真实硬件。安装、运行和测试步骤见 [Android BLEExplorer](android/explorer/README.md)，结果见 [双端对比](tests/records/2026-11-06-xiaomi15-comparison.md)和[同时扫描](tests/records/2026-11-06-concurrent-scan.md)。
+真机可以直接打开 App；macOS 工作站 0.4.2 起会自动管理受支持模拟器的 BLEExplorer 接管，启动模拟器或重开 App 后无需终端命令。开发者仍可使用 `explorer:mock` / `explorer:workstation` 手动入口；旧版工作站需要手动启动并保持接管会话。安装、运行和测试步骤见 [Android BLEExplorer](android/explorer/README.md)，结果见 [双端对比](tests/records/2026-11-06-xiaomi15-comparison.md)和[同时扫描](tests/records/2026-11-06-concurrent-scan.md)。

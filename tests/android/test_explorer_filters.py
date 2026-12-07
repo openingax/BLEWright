@@ -3,13 +3,21 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
+
 ROOT = Path(__file__).resolve().parents[2]
-SDK = Path(os.environ.get('ANDROID_SDK_ROOT', str(Path.home()/'Library/Android/sdk')))
-JAVA = Path(os.environ.get('JAVA_HOME') or subprocess.check_output(['/usr/libexec/java_home'],text=True).strip())
-OUT = ROOT/'dist/tests/explorer-filter-policy'
-OUT.mkdir(parents=True,exist_ok=True)
-JAR = SDK/'platforms/android-35/android.jar'
-source = ROOT/'android/explorer/src/space/nomoloop/blewright/explorer/ScanFilterState.java'
-test = ROOT/'tests/android/explorer/space/nomoloop/blewright/explorer/FilterPolicyTest.java'
-subprocess.run([str(JAVA/'bin/javac'),'-encoding','UTF-8','-classpath',str(JAR),'-d',str(OUT),str(source),str(test)],check=True)
-subprocess.run([str(JAVA/'bin/java'),'-classpath',str(OUT)+os.pathsep+str(JAR),'space.nomoloop.blewright.explorer.FilterPolicyTest'],check=True)
+LAUNCHER_DIR = str(ROOT / 'android/launcher')
+if LAUNCHER_DIR not in sys.path:
+    sys.path.insert(0, LAUNCHER_DIR)
+
+from platform_support import java_home, jdk_tool, sdk_root
+
+SDK = sdk_root()
+JAVA = java_home()
+OUT = ROOT / 'dist/tests/explorer-filter-policy'
+OUT.mkdir(parents=True, exist_ok=True)
+JAR = SDK / 'platforms/android-35/android.jar'
+source = ROOT / 'android/explorer/src/space/nomoloop/blewright/explorer/ScanFilterState.java'
+test = ROOT / 'tests/android/explorer/space/nomoloop/blewright/explorer/FilterPolicyTest.java'
+subprocess.run([str(jdk_tool('javac', JAVA)), '-encoding', 'UTF-8', '-classpath', str(JAR), '-d', str(OUT), str(source), str(test)], check=True)
+subprocess.run([str(jdk_tool('java', JAVA)), '-classpath', str(OUT) + os.pathsep + str(JAR), 'space.nomoloop.blewright.explorer.FilterPolicyTest'], check=True)

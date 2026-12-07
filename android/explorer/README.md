@@ -1,5 +1,7 @@
 # Android BLEExplorer
 
+**工作站 0.4.2 起**：保持 macOS BLEWright 运行，启动受支持的 Android 15 / API 35 ARM64 调试模拟器，工作站自动打开并接管 BLEExplorer；不需要手动执行以下开发命令。App 重开和已接通会话的服务恢复后也会自动重新接入。状态查询暂时超时会保留当前会话。若启动或接管失败，或恢复后短时间内再次掉线，会显示原因并停止自动重试；关闭后手动重开 App 才再尝试，仍失败时请冷启动模拟器。真机仍直接打开 App。
+
 独立的原生 BLE 工具（最低 Android 15 / API 35），包名 `space.nomoloop.blewright.explorer`。与 Uwant App、已有自动化探针宿主分开安装。
 
 App 只使用 Android 的 BluetoothLeScanner / BluetoothGatt API；不引用 RPC、Frida、模拟设备数据或硬件后端。普通启动走系统蓝牙；通过外部启动器注入后，当前进程的原生调用交给 BLEWright。直接点击桌面图标**不会**自动启用 BLEWright。

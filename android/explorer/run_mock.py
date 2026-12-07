@@ -14,10 +14,11 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--serial', required=True, help='Running API-35 emulator ID from adb devices')
 args = parser.parse_args()
 service = client = None
+code = 1
 try:
     service = subprocess.Popen(['node', 'mac/service/main.js'], cwd=ROOT,
         env={**os.environ, 'BLEWRIGHT_BACKEND': 'mock', 'BLEWRIGHT_PORT': '0'},
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
     first = service.stdout.readline()
     ready = json.loads(first)
     if ready.get('event') != 'listening':
@@ -35,7 +36,10 @@ except KeyboardInterrupt:
     code = 0
 finally:
     if client and client.poll() is None:
-        client.send_signal(signal.SIGINT)
+        if os.name == 'nt':
+            client.terminate()
+        else:
+            client.send_signal(signal.SIGINT)
         try: client.wait(timeout=10)
         except subprocess.TimeoutExpired: client.kill(); client.wait()
     if service and service.poll() is None:

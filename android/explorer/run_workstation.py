@@ -5,10 +5,19 @@ import json
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTROL = '/var/run/blewright/control.sock'
+LAUNCHER_DIR = str(ROOT / 'android/launcher')
+if LAUNCHER_DIR not in sys.path:
+    sys.path.insert(0, LAUNCHER_DIR)
+
+from platform_support import adb_executable, default_control_endpoint, is_windows
+
+CONTROL = default_control_endpoint()
+PIPE_PREFIX = '\\\\.\\pipe\\'
+STATUS_REQUEST = b'{"apiVersion":1,"action":"status"}\n'
 REQUIRED = {'scan', 'connect', 'discover', 'read', 'write', 'notify'}
 
 
@@ -22,16 +31,43 @@ def read_frame(stream):
     return result
 
 
-def status(path=CONTROL):
-    with socket.socket(socket.AF_UNIX) as connection:
-        connection.settimeout(3)
-        connection.connect(path)
-        connection.sendall(b'{"apiVersion":1,"action":"status"}\n')
-        with connection.makefile('rb') as stream:
-            response = read_frame(stream)
+def _write_all(stream, data):
+    view = memoryview(data)
+    written = 0
+    while written < len(view):
+        chunk = stream.write(data if written == 0 else bytes(view[written:]))
+        if chunk is None:
+            break
+        if chunk <= 0:
+            raise OSError('写入工作站状态请求失败')
+        written += chunk
+
+
+def _parse_status_response(response):
     if response.get('ok') is not True or not isinstance(response.get('result'), dict):
         raise ValueError('读取工作站状态失败：' + str(response.get('error', '无有效结果')))
     return response['result']
+
+
+def status_over_stream(reader, writer=None):
+    target = reader if writer is None else writer
+    _write_all(target, STATUS_REQUEST)
+    target.flush()
+    return _parse_status_response(read_frame(reader))
+
+
+def status(path=CONTROL):
+    if isinstance(path, str) and path.startswith(PIPE_PREFIX):
+        with open(path, 'r+b', buffering=0) as stream:
+            return status_over_stream(stream)
+    if not hasattr(socket, 'AF_UNIX'):
+        raise OSError('当前平台不支持 Unix Domain Socket 控制通道')
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(3)
+        connection.connect(path)
+        connection.sendall(STATUS_REQUEST)
+        with connection.makefile('rb') as stream:
+            return _parse_status_response(read_frame(stream))
 
 
 def endpoint(snapshot):
@@ -107,8 +143,9 @@ def main():
                '--package', 'space.nomoloop.blewright.explorer', '--rpc-port', str(port),
                '--require-backend', backend]
     env = {**os.environ}
-    sdk = Path(os.environ.get('ANDROID_SDK_ROOT', str(Path.home()/'Library/Android/sdk')))
-    env['PATH'] = str(sdk/'platform-tools') + os.pathsep + env.get('PATH', '')
+    env['PATH'] = str(Path(adb_executable(ROOT)).parent) + os.pathsep + env.get('PATH', '')
+    if is_windows():
+        return subprocess.call(command, env=env)
     os.execve(sys.executable, command, env)
 
 

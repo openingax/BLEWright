@@ -57,6 +57,16 @@ npm run android:run -- --serial emulator-5554 --package com.uwant.home --rpc-por
 
 多个 Android ScanCallback 共用一次后端扫描，分别执行原生 ScanFilter；停止一个回调不影响其它回调，最后一个停止时才停止后端。启停串行化，已停止回调不会收到排队中的结果。该逻辑对 mock 和真实硬件一致。
 
+## 工作站就绪但安卓 App 搜不到设备
+
+1. **检查工作站。** 在仓库根目录运行 `npm run explorer:workstation -- --check`。通用 BLE 模式下，预期看到 `ready`、`usbConnected: true`、`esp32` 和实际 RPC 端口。这个检查只验证工作站与板卡就绪。若检查失败，先按输出处理 USB、服务或后端模式。
+2. **看这一次扫描的结果。** 保持上面的 `android:run` 终端打开，在 App 中进入扫描页。启动时的 `ready` 表示当前 App 进程已接入；扫描时出现 `scanRejected` 且 `code` 为 `BUSY`，说明工作站拒绝了这次扫描。此时先查会话占用。若看到 `scanResult`，则已有广播送达 App 的扫描回调，可以继续核对目标设备和页面显示。
+3. **遇到 BUSY 时查其他客户端。** 在 Mac 的另一个终端运行 `lsof -nP -iTCP:8876 -sTCP:ESTABLISHED`（端口以第一步为准）。用 `ps -p <PID> -o command=` 区分 iOS 模拟器里的 App、安卓启动器和 BLEExplorer。连接列表只能列出候选客户端。通用硬件后端会在停止扫描后保留会话所有权，直到会话结束或 TCP 关闭。
+4. **逐个释放并复测。** 保留工作站和正在测试的安卓 App，逐个退出其他已接入的客户端。比如 iOS 模拟器中也开着 Uwant，可用 `xcrun simctl list devices booted` 找到对应模拟器，再运行 `xcrun simctl terminate <iOS模拟器UDID> com.uwant.home`。每退出一个客户端，就在安卓端重试扫描或等下一轮自动扫描。以启动器出现新的 `scanResult`、页面列出目标设备为恢复依据。
+5. **能扫描但看不到目标时，检查外设。** 用手机 BLE 工具或 Mac 原生蓝牙独立扫描，并查看外设的串口启动日志。如果外设反复重启，先恢复到能稳定广播的固件；若独立扫描能看到目标，再核对 App 的扫描过滤和设备列表。
+
+**Landing 风扇实测（2026-11-24）。** 风扇板刷入 10 月 13 日构建的 SmartFan 1.0.0 后，串口出现 `Start Adv`，Mac 原生蓝牙能扫到 `U0303`。此时 Uwant 安卓端仍返回 `BUSY`。退出 iOS 模拟器中的 Uwant 后，安卓端下一轮自动扫描收到广播，「选择设备」页显示了「Landing风扇」。这次验证到设备发现为止。
+
 ## 硬件回归
 
 使用已运行的 API 35 模拟器、Frida Server 和已安装的独立测试宿主；这些命令不会构建或安装 APK，也不会启动模拟器。PATH 需包含 Android SDK platform-tools。

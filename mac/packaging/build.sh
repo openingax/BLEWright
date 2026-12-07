@@ -2,6 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 base="$PWD"
+# Compile and package the same agent used by the CLI, plus its matching server.
+npm run build:android
+.venv/bin/python android/explorer/build.py
+if [[ -f dist/frida-server-arm64 ]]; then
+  frida_server="dist/frida-server-arm64"
+elif [[ -f dist/frida-server ]]; then
+  frida_server="dist/frida-server"
+else
+  echo '缺少配套 dist/frida-server-arm64 或 dist/frida-server（需与 frida==17.5.1 匹配）'
+  exit 1
+fi
+adb_source="${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}/platform-tools/adb"
+[[ -x "$adb_source" ]] || { echo '缺少 Android platform-tools/adb'; exit 1; }
 version=$(.venv/bin/python -c 'import json; print(json.load(open("mac/packaging/release.json"))["version"])')
 bash mac/packaging/prepare-sparkle.sh
 arch=$(uname -m)
@@ -30,7 +43,6 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>dev.blewright.mac</string><key>CFBundleName</key><string>BLEWright</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleExecutable</key><string>BLEWright</string><key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.0</string><key>CFBundleVersion</key><string>5</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string><key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
@@ -48,15 +60,55 @@ PYINFO
 .venv/bin/python -m PyInstaller --noconfirm --clean --onedir --name BLEWrightRuntime \
  --distpath "$build/frozen" --workpath "$build/pyinstaller" --specpath "$build" \
  --paths mac/manager --hidden-import serial --hidden-import serial.tools.list_ports \
- --hidden-import serial_client --paths firmware/tools --collect-all esptool mac/manager/entry.py > "$build/pyinstaller.log" 2>&1
+ --hidden-import serial_client --paths firmware/tools --exclude-module esptool \
+ --exclude-module espefuse --exclude-module espsecure --exclude-module esp_rfc2217_server \
+ --collect-all frida mac/manager/entry.py > "$build/pyinstaller.log" 2>&1
+if find "$build/frozen/BLEWrightRuntime" -iname '*esptool*' | grep -q .; then
+  echo 'BLEWrightRuntime 冻结产物中不得包含 GPLv2 组件 esptool'
+  exit 1
+fi
 cp -R "$build/frozen/BLEWrightRuntime/." "$support/runtime/"
+# Package GPLv2 esptool as a separate executable directory so its license boundary stays isolated.
+printf 'import esptool\nesptool._main()\n' > "$build/esptool_entry.py"
+.venv/bin/python -m PyInstaller --noconfirm --clean --onedir --name esptool \
+ --distpath "$build/frozen" --workpath "$build/pyinstaller-esptool" --specpath "$build" \
+ --collect-all esptool "$build/esptool_entry.py" > "$build/pyinstaller-esptool.log" 2>&1
+mkdir -p "$support/runtime/esptool-cli"
+cp -R "$build/frozen/esptool/." "$support/runtime/esptool-cli/"
+ln -s esptool-cli/esptool "$support/runtime/esptool"
+.venv/bin/python - "$support/runtime/ESPTOOL-LICENSE.txt" <<'PYLIC'
+import importlib.metadata, pathlib, sys
+dist = importlib.metadata.distribution('esptool')
+files = [
+    f for f in (dist.files or [])
+    if '.dist-info/' in f.as_posix() and any(k in f.name.lower() for k in ('license', 'copying'))
+]
+if not files:
+    raise SystemExit('未在 esptool dist-info 中找到许可证文件')
+files.sort(key=lambda f: (len(f.parts), f.as_posix()))
+pathlib.Path(sys.argv[1]).write_text(dist.locate_file(files[0]).read_text(encoding='utf-8'), encoding='utf-8')
+PYLIC
 tar -xzf "$build/$archive" -C "$build"
 cp "$build/node-$node_version-darwin-arm64/bin/node" "$support/runtime/node"
 cp "$build/node-$node_version-darwin-arm64/LICENSE" "$support/runtime/NODE-LICENSE"
 mkdir -p "$support/resources/mac"
+mkdir -p "$support/resources/mac/packaging"
+cp mac/packaging/release.json "$support/resources/mac/packaging/"
 cp -R mac/service mac/backends "$support/resources/mac/"
 find "$support/resources/mac" -name '*.md' -delete
 cp -R protocol "$support/resources/"
+mkdir -p "$support/resources/android/launcher" "$support/resources/android/explorer" "$support/resources/android/tools" "$support/resources/dist/android/explorer"
+cp android/launcher/*.py "$support/resources/android/launcher/"
+cp android/explorer/run_workstation.py "$support/resources/android/explorer/"
+cp dist/android/agent.js "$support/resources/dist/android/"
+cp dist/android/explorer/blewright-explorer.apk "$support/resources/dist/android/explorer/"
+cp "$frida_server" "$support/resources/android/tools/frida-server-arm64"
+ln -s frida-server-arm64 "$support/resources/android/tools/frida-server"
+cp "$adb_source" "$support/resources/android/tools/adb"
+cp "$(dirname "$adb_source")/NOTICE.txt" "$support/resources/android/tools/ADB-NOTICE.txt"
+chmod 755 "$support/resources/android/tools/adb" "$support/resources/android/tools/frida-server-arm64"
+codesign --force --options runtime --sign "${APPLICATION_IDENTITY:--}" "$support/resources/android/tools/adb"
+
 mkdir -p "$support/resources/firmware/tools" "$support/resources/firmware/release"
 cp firmware/tools/serial_client.py "$support/resources/firmware/tools/"
 .venv/bin/python - "$support/resources/firmware/release" <<'PY'
@@ -83,7 +135,7 @@ codesign --verify --deep --strict "$app"
 codesign --force --options runtime --entitlements mac/packaging/node.entitlements --sign "$identity" "$support/runtime/node"
 # PyInstaller signs nested runtime libraries; signing with a Developer ID requires rebuilding with that identity.
 if [[ "$identity" != - ]]; then
-  find "$support/runtime" -type f \( -name '*.dylib' -o -name '*.so' -o -name 'Python' -o -name 'BLEWrightRuntime' \) -exec codesign --force --options runtime --timestamp --sign "$identity" {} \;
+  find "$support/runtime" -type f \( -name '*.dylib' -o -name '*.so' -o -name 'Python' -o -name 'BLEWrightRuntime' -o -name 'esptool' \) -exec codesign --force --options runtime --timestamp --sign "$identity" {} \;
   find "$support/runtime" -type d -name '*.framework' -exec codesign --force --options runtime --timestamp --sign "$identity" {} \;
 fi
 chmod -R go-w "$stage"

@@ -1,12 +1,14 @@
 """Exercise launchd's asynchronous unload without touching real services."""
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@unittest.skipIf(sys.platform == 'win32', 'macOS launchd preinstall script requires POSIX /bin/sh')
 class UpgradeTests(unittest.TestCase):
     def run_unload(self, remaining):
         source = (ROOT / 'mac/packaging/scripts/preinstall').read_text()

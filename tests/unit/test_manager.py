@@ -395,7 +395,7 @@ class ManagerTests(unittest.TestCase):
         proc.stdout = Mock()
         proc.stdout.readline.return_value = b''
         proc.wait.side_effect = [subprocess.TimeoutExpired('node', 7), 0]
-        with patch('manager.os.name', 'posix'), patch('manager.subprocess.Popen', return_value=proc) as popen, patch('manager.os.killpg') as killpg:
+        with patch('manager.os.name', 'posix'), patch('manager.subprocess.Popen', return_value=proc) as popen, patch('manager.os.killpg', create=True) as killpg:
             self.m.start()
             self.assertEqual(popen.call_args.kwargs['stdin'], subprocess.PIPE)
             self.assertTrue(popen.call_args.kwargs['start_new_session'])
@@ -433,7 +433,7 @@ class ManagerTests(unittest.TestCase):
                      patch.object(self.m, 'stop'), \
                      patch('manager.subprocess.Popen', return_value=proc), \
                      patch('manager.time.monotonic', side_effect=[0, 121]), \
-                     patch('manager.os.killpg') as killpg, \
+                     patch('manager.os.killpg', create=True) as killpg, \
                      patch('manager.subprocess.run') as run_cmd:
                     with self.assertRaises(RuntimeError):
                         self.m.maintenance('restart', 'NEW')

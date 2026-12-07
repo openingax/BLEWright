@@ -340,7 +340,7 @@ def terminate_process_tree(proc, timeout=6):
                 pass
     else:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            os.killpg(proc.pid, getattr(signal, 'SIGKILL', 9))
         except ProcessLookupError:
             pass
         except OSError:

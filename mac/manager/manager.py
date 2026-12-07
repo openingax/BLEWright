@@ -193,7 +193,7 @@ class Manager:
             pgid = group if group is not None else process.pid
             if pgid:
                 try:
-                    os.killpg(pgid, signal.SIGKILL)
+                    os.killpg(pgid, getattr(signal, 'SIGKILL', 9))
                 except (ProcessLookupError, OSError):
                     pass
 

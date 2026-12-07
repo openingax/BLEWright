@@ -7,11 +7,11 @@ import Darwin
 
 final class ControlClient {
     let path = ProcessInfo.processInfo.environment["BLEWRIGHT_CONTROL_SOCKET"] ?? "/var/run/blewright/control.sock"
-    func request(_ values: [String: Any]) throws -> [String: Any] {
+    func request(_ values: [String: Any], timeoutSeconds: Int = 3) throws -> [String: Any] {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw NSError(domain: "Socket", code: 1) }
         defer { close(fd) }
-        var timeout = timeval(tv_sec: 3, tv_usec: 0)
+        var timeout = timeval(tv_sec: timeoutSeconds, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
         var noSig: Int32 = 1
@@ -44,7 +44,7 @@ final class ControlClient {
             if output.last == 10 { break }
         }
         let result = try JSONSerialization.jsonObject(with: output) as? [String: Any] ?? [:]
-        guard result["ok"] as? Bool == true else { throw NSError(domain: result["error"] as? String ?? "操作失败", code: 1) }
+        guard result["ok"] as? Bool == true else { throw NSError(domain: "BLEWright.Control", code: 1, userInfo: [NSLocalizedDescriptionKey: result["error"] as? String ?? "操作失败"]) }
         return result["result"] as? [String: Any] ?? [:]
     }
 }
@@ -67,7 +67,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var modeInitialized = false
     var requestPending = false
     var polling = false
+    var quitting = false
+    var ownsSession = false
     var timer: Timer?
+    var androidHelper: Process?
+    let androidStatusLabel = NSTextField(wrappingLabelWithString: "安卓模拟器：正在准备自动连接")
+    var androidRetryAfter = Date.distantPast
+
+    func maintainAndroidHelper() {
+        guard !quitting else { return }
+        if androidHelper?.isRunning != true && Date() >= androidRetryAfter {
+            let runtime = URL(fileURLWithPath: "/Library/Application Support/BLEWright/runtime/BLEWrightRuntime")
+            let process = Process(); process.executableURL = runtime
+            process.arguments = ["--android-auto", "--parent-pid", String(ProcessInfo.processInfo.processIdentifier)]
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do { try process.run(); androidHelper = process }
+            catch { androidStatusLabel.stringValue = "安卓自动连接不可用，请重新安装工作站" }
+            androidRetryAfter = Date().addingTimeInterval(15)
+        }
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/BLEWright/android/status.json")
+        if let data = try? Data(contentsOf: url),
+           let status = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           let updated = status["updated"] as? Double, Date().timeIntervalSince1970 - updated < 30,
+           let message = status["message"] as? String {
+            androidStatusLabel.stringValue = "安卓模拟器：" + message
+        } else {
+            androidStatusLabel.stringValue = "安卓模拟器：正在准备自动连接"
+        }
+    }
+    func applicationWillTerminate(_ notification: Notification) {
+        timer?.invalidate()
+        if androidHelper?.isRunning == true { androidHelper?.terminate() }
+    }
+
     var menuStatus = NSMenuItem(title: "正在连接…", action: nil, keyEquivalent: "")
     var menuUSB = NSMenuItem(title: "USB：未知", action: nil, keyEquivalent: "")
     var menuVersion = NSMenuItem(title: "RPC v1", action: nil, keyEquivalent: "")
@@ -91,15 +125,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let existing = NSRunningApplication.runningApplications(withBundleIdentifier: "dev.blewright.mac").first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
             existing.activate(options: [.activateAllWindows]); NSApp.terminate(nil); return
         }
+        ownsSession = true
         NSApp.setActivationPolicy(.accessory)
-        makeWindow(); makeMenu(); makeMainMenu(); refresh()
+        makeWindow(); makeMenu(); makeMainMenu(); refresh(); maintainAndroidHelper()
         #if canImport(Sparkle)
         updateObservation = updaterController.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] updater, _ in
             self?.updateMenuItems.forEach { $0.isEnabled = updater.canCheckForUpdates }
         }
         updaterController.startUpdater()
         #endif
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh(); self?.maintainAndroidHelper() }
         if !CommandLine.arguments.contains("--background") { showWindow() }
     }
     func label(_ text: String, size: CGFloat = 13, weight: NSFont.Weight = .regular) -> NSTextField {
@@ -187,7 +222,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         scroll.addSubview(logEmptyLabel); logEmptyLabel.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([logEmptyLabel.centerXAnchor.constraint(equalTo: scroll.centerXAnchor), logEmptyLabel.centerYAnchor.constraint(equalTo: scroll.centerYAnchor)])
         add(logPanel)
-        add(WorkbenchStyle.text("USB 状态每秒更新    ·    本地连接    ·    RPC v1", size: 10, color: .tertiaryLabelColor))
+        androidStatusLabel.font = .systemFont(ofSize: 11)
+        androidStatusLabel.textColor = .secondaryLabelColor
+        add(androidStatusLabel)
     }
     func makeMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -202,16 +239,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menuRestart = NSMenuItem(title: "重启 S3…", action: #selector(restart), keyEquivalent: "")
         for item in [menuStart!, menuStop!, menuRestart!] { item.target = self; menu.addItem(item) }
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "退出界面（服务继续运行）", action: #selector(quitUI), keyEquivalent: "q"); quit.target = self; menu.addItem(quit)
         #if canImport(Sparkle)
         addUpdateItem(to: menu)
         #endif
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "退出 BLEWright", action: #selector(quitAll), keyEquivalent: "q"); quit.target = self; menu.addItem(quit)
         statusItem.menu = menu
     }
     func makeMainMenu() {
         let bar = NSMenu()
         let appItem = NSMenuItem(); let appMenu = NSMenu(title: "BLEWright")
-        let quit = NSMenuItem(title: "退出 BLEWright 界面", action: #selector(quitUI), keyEquivalent: "q"); quit.target = self
+        let quit = NSMenuItem(title: "退出 BLEWright", action: #selector(quitAll), keyEquivalent: "q"); quit.target = self
         #if canImport(Sparkle)
         addUpdateItem(to: appMenu)
         appMenu.addItem(.separator())
@@ -229,14 +267,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func showWindow() { NSApp.setActivationPolicy(.regular); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     func windowWillClose(_ notification: Notification) { NSApp.setActivationPolicy(.accessory) }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showWindow(); return true }
-    @objc func quitUI() { NSApp.terminate(nil) }
+    @objc func quitAll() { NSApp.terminate(nil) }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard ownsSession else { return .terminateNow }
+        if quitting { return .terminateLater }
+        if requestPending || (last["busy"] as? Bool ?? false) {
+            alert("操作正在进行，请完成后再退出 BLEWright。")
+            return .terminateCancel
+        }
+        quitting = true
+        stateLabel.stringValue = "正在退出 BLEWright…"
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result {
+                // Recheck the live state before shutting down the Android helper.
+                let status = try self.client.request(["action": "status"])
+                if status["busy"] as? Bool == true {
+                    throw NSError(domain: "BLEWright.Control", code: 1, userInfo: [NSLocalizedDescriptionKey: "操作正在进行，请完成后再退出 BLEWright。"])
+                }
+                if let helper = self.androidHelper, helper.isRunning {
+                    helper.terminate(); helper.waitUntilExit()
+                }
+                let stopped = try self.client.request(["action": "shutdown"], timeoutSeconds: 25)
+                guard stopped["stopped"] as? Bool == true else {
+                    throw NSError(domain: "BLEWright.Control", code: 1, userInfo: [NSLocalizedDescriptionKey: "后台尚未确认停止，请重试退出。"])
+                }
+            }
+            DispatchQueue.main.async {
+                switch result {
+                case .success: sender.reply(toApplicationShouldTerminate: true)
+                case .failure(let error):
+                    self.quitting = false
+                    self.alert(error.localizedDescription)
+                    sender.reply(toApplicationShouldTerminate: false)
+                    self.refresh()
+                }
+            }
+        }
+        return .terminateLater
+    }
     func refresh() {
-        guard !polling else { return }; polling = true
+        guard !quitting && !polling else { return }; polling = true
         DispatchQueue.global(qos: .utility).async {
             let result = Result { try self.client.request(["action": "status"]) }
             DispatchQueue.main.async {
                 self.polling = false
-                guard !self.requestPending else { return }
+                guard !self.requestPending && !self.quitting else { return }
                 switch result {
                 case .success(let s): self.render(s)
                 case .failure(let e):
@@ -281,6 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !modeInitialized { mode.selectItem(at: backend == "esp32-controlled" ? 2 : backend == "esp32-scan" ? 1 : 0); modeInitialized = true }
         let busy = (s["busy"] as? Bool ?? false) || requestPending
         let enabled = config["enabled"] as? Bool ?? (state != "stopped")
+        let canMaintain = !busy && selectedMaintenanceRequest("restart") != nil
         let canStart = !busy && !enabled
         let canStop = !busy && enabled
         for b in actionButtons { b.isEnabled = !busy }
@@ -288,9 +364,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for b in actionButtons {
             if b.action == #selector(start) { b.isEnabled = canStart }
             if b.action == #selector(stop) { b.isEnabled = canStop }
+            if b.action == #selector(restart) || b.action == #selector(flash) { b.isEnabled = canMaintain }
         }
         menuStart.isEnabled = canStart; menuStop.isEnabled = canStop
-        menuRestart.isEnabled = !busy && found.contains(where: { $0["serial"] as? String == serial })
+        menuRestart.isEnabled = canMaintain
         menuStatus.title = stateLabel.stringValue
         menuUSB.title = "USB：" + (found.contains(where: { $0["serial"] as? String == serial }) ? "已连接" : "未连接")
         menuVersion.title = "BLEWright \(version) · RPC v1"
@@ -336,14 +413,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func start() { send(["action":"start"]) }
     @objc func stop() { send(["action":"stop"]) }
     @objc func restart() {
-        if confirm("重启所选 ESP32-S3？", "当前蓝牙会话将关闭。USB 重新接入后恢复服务，不自动重放操作。") { send(["action":"restart"]) }
+        guard let request = selectedMaintenanceRequest("restart"), let serial = request["serial"] as? String else {
+            alert("请先连接并选择要重启的 ESP32-S3"); return
+        }
+        if confirm("重启所选 ESP32-S3？", "目标开发板：\(serial)\n当前蓝牙会话将关闭。已绑定且启用的服务将在设备重新接入后恢复，不自动重放操作。使用新板运行服务需点击“应用设置”。") { send(request) }
     }
-    func selectedFlashRequest() -> [String: Any]? {
+    func selectedMaintenanceRequest(_ action: String) -> [String: Any]? {
         guard let serial = device.selectedItem?.representedObject as? String, !serial.isEmpty else { return nil }
-        return ["action":"flash", "serial":serial]
+        return ["action":action, "serial":serial]
     }
     @objc func flash() {
-        guard let request = selectedFlashRequest(), let serial = request["serial"] as? String else {
+        guard let request = selectedMaintenanceRequest("flash"), let serial = request["serial"] as? String else {
             alert("请先连接并选择要刷写的 ESP32-S3"); return
         }
         if confirm("刷写内置 BLEWright 固件？", "目标开发板：\(serial)\n仅适用于 ESP32-S3。将覆盖引导程序、分区表和应用，停止现有会话。刷写不更改服务绑定，使用新板运行服务仍需应用设置。请勿拔掉 USB；不擦除整片 Flash 或修改 eFuse。") { send(request) }

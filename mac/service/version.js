@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 const protocol = JSON.parse(readFileSync(new URL("../../protocol/constants.json", import.meta.url), "utf8"));
-export const serverVersion = "0.4.0";
+export const serverVersion = JSON.parse(readFileSync(new URL("../packaging/release.json", import.meta.url), "utf8")).version;
 export function serviceInfo(backend = "mock") {
   return { serverVersion, protocolVersion: 1, minimumProtocolVersion: 1, backend,
     requestTimeoutMs: protocol.requestTimeoutMs, requestTimeoutsMs: protocol.requestTimeoutsMs,

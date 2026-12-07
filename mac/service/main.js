@@ -33,13 +33,25 @@ let worker,
   server,
   scanServer,
   closing = false;
+const stdinShutdown = process.env.BLEWRIGHT_STDIN_SHUTDOWN === "1";
 async function shutdown() {
   if (closing) return;
   closing = true;
+  if (stdinShutdown) {
+    process.stdin.pause();
+    process.stdin.unref?.();
+  }
   if (server) await server.shutdown();
   if (scanServer) await scanServer.shutdown();
   if (coordinator) log(coordinator.summary());
   worker?.close();
+}
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, shutdown);
+if (stdinShutdown) {
+  process.stdin.on("end", shutdown);
+  process.stdin.on("close", shutdown);
+  process.stdin.on("error", shutdown);
+  process.stdin.resume();
 }
 try {
   let backendFactory;
@@ -63,7 +75,14 @@ try {
       port: serial,
       python:
         process.env.BLEWRIGHT_PYTHON ??
-        fileURLToPath(new URL("../../.venv/bin/python", import.meta.url)),
+        fileURLToPath(
+          new URL(
+            process.platform === "win32"
+              ? "../../.venv/Scripts/python.exe"
+              : "../../.venv/bin/python",
+            import.meta.url,
+          ),
+        ),
       log,
     });
     const ready = await worker.ready;
@@ -98,6 +117,7 @@ try {
       }
     });
   }
+  if (closing) throw Error("Closed");
   server = createService({
     log,
     backendName: mode,
@@ -129,9 +149,10 @@ try {
     scanServer.on("error", error => { log({event: "serverError", message: error.message}); process.exitCode = 1; shutdown(); });
     scanServer.listen(scanPort, "127.0.0.1", () => log({event: "listening", port: scanPort, backend: "shared-scan-only"}));
   }
-  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, shutdown);
 } catch (error) {
-  log({ event: "startupError", message: error.message });
-  process.exitCode = 1;
+  if (!closing) {
+    log({ event: "startupError", message: error.message });
+    process.exitCode = 1;
+  }
   await shutdown();
 }

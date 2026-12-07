@@ -1,0 +1,66 @@
+{
+  "apiVersion": 1,
+  "usbIdentifier": {
+    "vid": 12346,
+    "pid": 4097
+  },
+  "controlEndpoints": {
+    "darwin": "/var/run/blewright/control.sock",
+    "win32": "\\\\.\\pipe\\blewright-control"
+  },
+  "actions": {
+    "readOnly": [
+      "status"
+    ],
+    "adminRequired": [
+      "configure",
+      "start",
+      "stop",
+      "restart",
+      "flash",
+      "shutdown"
+    ]
+  },
+  "modes": [
+    {
+      "id": "esp32",
+      "label": "通用 BLE（扫描、连接与读写）",
+      "defaultPort": 8876,
+      "sharedScanPort": 8766,
+      "requiresIdentity": false
+    },
+    {
+      "id": "esp32-scan",
+      "label": "只读广播（不连接设备）",
+      "defaultPort": 8766,
+      "sharedScanPort": null,
+      "requiresIdentity": false
+    },
+    {
+      "id": "esp32-controlled",
+      "label": "受控测试（导入 C6 身份）",
+      "defaultPort": 8876,
+      "sharedScanPort": 8766,
+      "requiresIdentity": true
+    }
+  ],
+  "states": {
+    "waiting": "等待 ESP32-S3 接入",
+    "starting": "正在握手…",
+    "ready": "服务已就绪",
+    "stopped": "服务已停止",
+    "error": "服务异常",
+    "flashing": "正在刷写固件…",
+    "restarting": "正在重启 S3…"
+  },
+  "uiLabels": {
+    "quit": "退出 BLEWright",
+    "checkUpdates": "检查更新…",
+    "showWindow": "显示 BLEWright",
+    "start": "启动服务",
+    "stop": "停止服务",
+    "restart": "重启 S3…",
+    "flash": "刷写内置固件…",
+    "apply": "应用设置…"
+  }
+}

@@ -113,7 +113,10 @@ export class SerialWorker extends EventEmitter {
   close() {
     this.fail("Closed");
     setTimeout(() => {
-      if (this.child.exitCode === null) this.child.kill("SIGTERM");
+      if (this.child.exitCode === null) {
+        if (process.platform === "win32") this.child.kill();
+        else this.child.kill("SIGTERM");
+      }
     }, this.closeGraceMs).unref();
   }
 }

@@ -1,3 +1,6 @@
 pyserial==3.5
 esptool==4.9.0
 pyinstaller==6.16.0
+
+# Per-user Android automatic connection helper (never used by the root daemon).
+frida==17.5.1

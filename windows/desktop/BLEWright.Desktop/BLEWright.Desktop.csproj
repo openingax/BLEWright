@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <AssemblyName>BLEWright</AssemblyName>
+    <RootNamespace>BLEWright.Desktop</RootNamespace>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Version>0.4.3</Version>
+    <Company>BLEWright</Company>
+    <Product>BLEWright Bluetooth Workstation</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\..\protocol\workstation-contract.json" Link="workstation-contract.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.8.34330.188
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BLEWright.Desktop", "BLEWright.Desktop\BLEWright.Desktop.csproj", "{8B2D26E2-6C5C-4D30-9D08-0E8D1C42B5A1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BLEWright.Desktop.Tests", "BLEWright.Desktop.Tests\BLEWright.Desktop.Tests.csproj", "{D4E2F1A9-2A81-4B18-A9C4-7B51F6E33D22}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{8B2D26E2-6C5C-4D30-9D08-0E8D1C42B5A1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8B2D26E2-6C5C-4D30-9D08-0E8D1C42B5A1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8B2D26E2-6C5C-4D30-9D08-0E8D1C42B5A1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8B2D26E2-6C5C-4D30-9D08-0E8D1C42B5A1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D4E2F1A9-2A81-4B18-A9C4-7B51F6E33D22}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D4E2F1A9-2A81-4B18-A9C4-7B51F6E33D22}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D4E2F1A9-2A81-4B18-A9C4-7B51F6E33D22}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D4E2F1A9-2A81-4B18-A9C4-7B51F6E33D22}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

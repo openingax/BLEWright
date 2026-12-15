@@ -1,0 +1,15 @@
+<Application x:Class="BLEWright.Desktop.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ShutdownMode="OnExplicitShutdown">
+    <Application.Resources>
+        <SolidColorBrush x:Key="InkBrush" Color="#122138" />
+        <SolidColorBrush x:Key="MintBrush" Color="#5CE8C2" />
+        <SolidColorBrush x:Key="AccentBrush" Color="#057563" />
+        <SolidColorBrush x:Key="SurfaceBgBrush" Color="#F2F5F8" />
+        <SolidColorBrush x:Key="CardBgBrush" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="CardBorderBrush" Color="#E2E8F0" />
+        <SolidColorBrush x:Key="PrimaryTextBrush" Color="#0F172A" />
+        <SolidColorBrush x:Key="SecondaryTextBrush" Color="#64748B" />
+    </Application.Resources>
+</Application>

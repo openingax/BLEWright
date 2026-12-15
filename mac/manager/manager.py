@@ -488,6 +488,9 @@ def launchd_socket():
         library.free(fds)
 
 def main():
+    if os.name == 'nt':
+        from win_supervisor import main as win_main
+        return win_main()
     if not hasattr(socketserver, 'ThreadingUnixStreamServer'):
         raise RuntimeError('POSIX Unix socket supervisor requires a POSIX host')
     import argparse

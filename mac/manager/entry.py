@@ -107,6 +107,10 @@ def dispatch(argv=None):
     args = sys.argv if argv is None else argv
     if len(args) > 1 and args[1] == '--check-idle':
         _check_idle()
+    elif len(args) > 1 and args[1] == '--windows-service':
+        sys.argv = [args[0], *args[2:]]
+        from win_supervisor import run_windows_service
+        run_windows_service()
     elif len(args) > 1 and args[1] in ('--android-auto', '--android-run'):
         if _is_privileged_user():
             raise SystemExit('Android helpers require the logged-in user')

@@ -132,19 +132,19 @@ namespace BLEWright.Desktop
             _trayIcon.DoubleClick += (_, _) => Dispatcher.BeginInvoke(new Action(ShowAndActivate));
         }
 
-        private static Icon LoadTrayIcon()
+        private static System.Drawing.Icon LoadTrayIcon()
         {
             try
             {
                 string icoFile = Path.Combine(AppContext.BaseDirectory, "AppIcon.ico");
                 if (File.Exists(icoFile))
                 {
-                    return new Icon(icoFile);
+                    return new System.Drawing.Icon(icoFile);
                 }
                 string? exePath = Environment.ProcessPath;
                 if (!string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath))
                 {
-                    Icon? extracted = Icon.ExtractAssociatedIcon(exePath);
+                    System.Drawing.Icon? extracted = System.Drawing.Icon.ExtractAssociatedIcon(exePath);
                     if (extracted != null)
                     {
                         return extracted;
@@ -154,7 +154,7 @@ namespace BLEWright.Desktop
             catch
             {
             }
-            return SystemIcons.Application;
+            return System.Drawing.SystemIcons.Application;
         }
 
         private void OnPollTick(object? sender, EventArgs e)
